@@ -22,34 +22,17 @@ function abrirFecharMenu() {
 
 //redenrizaçao de produtos
 async function renderizarProdutos() {
-    const containers = {
-    'camisetas': document.getElementById('container-camisetas'),
-    'tenis': document.getElementById('container-tenis'),
-    'calcas': document.getElementById('container-calcas'),
-    'acessorios': document.getElementById('container-acessorios'),
-    'moletons': document.getElementById('container-moletons'),
-    'bone': document.getElementById('container-bone'),
-    'polo': document.getElementById('container-polo'),
-    'regatas': document.getElementById('container-regatas'),
-    'longa': document.getElementById('container-longa'),
-    'chinelos': document.getElementById('container-chinelos'),
-    'bermuda': document.getElementById('container-bermuda'),
-    'shorts': document.getElementById('container-shorts')
-};
+    const containers = Object.fromEntries(
+        Array.from(document.querySelectorAll('.cards-Produtos'))
+            .map(container => [container.id.replace(/^container-/, ''), container])
+    );
 
-    const [produtosResult, tamanhosResult] = await Promise.all([
-        db.from('produtos').select('*'),
-        db.from('tamanhos_padrao').select('categoria, tamanho')
-    ]);
+    const { data: produtos, error } = await db
+        .from('produtos')
+        .select('id, nome, preco, imagem_url, categoria, ativo, descricao');
 
-    const { data: produtos, error } = produtosResult;
-    const { data: tamanhosPadrao, error: tamanhosError } = tamanhosResult;
-
-    if (error || tamanhosError) {
-        console.error(
-            'Erro ao carregar dados:',
-            error?.message || tamanhosError?.message
-        );
+    if (error) {
+        console.error('Erro ao carregar produtos:', error.message);
         return;
     }
 
@@ -64,51 +47,47 @@ async function renderizarProdutos() {
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase();
 
-    const categoriaProdutoParaTabela = {
-        camisetas: 'camisas',
-        calcas: 'calca',
-        moleton: 'moletons',
-        moletons: 'moletons',
-        tenis: 'sapatos',
-        acessorios: 'acessorio',
-        bone: 'acessorio',
-        chinelos: 'sapatos',
-        polo: 'camisas',
-        longa: 'camisas',
-        bermuda:'Bermuda',
-        shorts:'shorts'
-
-       
+    const categoriaParaContainer = {
+        conjunto: 'conjuntos',
+        conjuntos: 'conjuntos',
+        vestido: 'vestidos',
+        vestidos: 'vestidos',
+        masculino: 'masculino',
+        infantil: 'infantil',
+        camiseta: 'camisetas',
+        camisetas: 'camisetas',
+        camisa: 'camisetas',
+        camisas: 'camisetas',
+        calca: 'masculino',
+        calcas: 'masculino',
+        tenis: 'masculino',
+        sapatos: 'masculino',
+        bone: 'masculino',
+        polo: 'masculino',
+        regata: 'masculino',
+        regatas: 'masculino',
+        longa: 'masculino',
+        chinelos: 'masculino',
+        bermuda: 'masculino',
+        shorts: 'masculino',
+        moleton: 'masculino',
+        moletons: 'masculino',
+        acessorios: 'masculino'
     };
-
-    const tamanhosPorCategoria = tamanhosPadrao.reduce((grupos, item) => {
-        const categoria = normalizarCategoria(item.categoria);
-        if (!grupos[categoria]) {
-            grupos[categoria] = [];
-        }
-        grupos[categoria].push(item.tamanho);
-        return grupos;
-    }, {});
 
     // 2. Faz o loop nos produtos
     produtos.forEach(produto => {
         // Cria o HTML do card exatamente como o seu estilo original
          // Se o produto estiver inativo, ele está esgotado.
         const isEsgotado = !produto.ativo;
-        const categoriaNormalizada = normalizarCategoria(produto.categoria);
-        const categoriaTabela = categoriaProdutoParaTabela[categoriaNormalizada]
-            || categoriaNormalizada;
-        const tamanhos = tamanhosPorCategoria[categoriaTabela] || [];
-        const opcoesTamanho = tamanhos.map((tamanho, index) => `
-            <input
-                type="radio"
-                name="size-${produto.id}"
-                id="size-${produto.id}-${index}"
-                value="${tamanho}"
-                ${isEsgotado ? 'disabled' : ''}
-            >
-            <label for="size-${produto.id}-${index}">${tamanho}</label>
-        `).join('');
+        const categoriaNormalizada = normalizarCategoria(produto.categoria || '');
+        const descricao = String(produto.descricao || '').replace(/[&<>"']/g, caractere => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        })[caractere]);
         const cardHTML = `
                 <div class="card-produto ${isEsgotado ? 'produto-esgotado' : ''}">
                     <div class="img-card">
@@ -117,22 +96,12 @@ async function renderizarProdutos() {
                     <div class="info-card">
                         <h3>${produto.nome}</h3>
                         <p class="preco">R$ ${produto.preco.toFixed(2).replace('.', ',')}</p>
-                        
-                        <div class="selecao">
-                            <span>Tamanho:</span>
-                            <div class="opcao">
-                                <div class="opcao-conteudo">
-                                    ${opcoesTamanho}
-                                </div>
-                            </div>
-                        </div>
-
-                        
+                        <p class="descricao-produto">descriçao: ${descricao}</p>
                         
                         <button 
                             class="btn-adc-carrinho" 
                             ${isEsgotado ? 'disabled' : ''}
-                            onclick="adicionarAoCarrinho('${produto.id}', '${produto.nome}', ${produto.preco}, '${produto.imagem_url}', this.closest('.card-produto'))"
+                            onclick="adicionarAoCarrinho('${produto.id}', '${produto.nome}', ${produto.preco}, '${produto.imagem_url}')"
                         >
                             ${isEsgotado ? 'Esgotado' : 'Adicionar ao carrinho'}
                         </button>
@@ -140,10 +109,9 @@ async function renderizarProdutos() {
                 </div>
             `;
 
-        // Normaliza as categorias salvas no banco para os IDs dos containers.
-        const categoria = categoriaNormalizada === 'moleton'
-            ? 'moletons'
-            : categoriaNormalizada;
+        // Compatibiliza categorias novas e antigas com as secoes do HTML.
+        const categoria = categoriaParaContainer[categoriaNormalizada]
+            || (containers[categoriaNormalizada] ? categoriaNormalizada : 'camisetas');
 
         if (containers[categoria]) {
             containers[categoria].innerHTML += cardHTML;
@@ -193,41 +161,18 @@ window.onclick = function(event) {
 
 let carrinho = JSON.parse(localStorage.getItem('carrinho_krstore')) || [];
 
-function adicionarAoCarrinho(id, nome, preco, imagem,elementoCard) {
-    let tamanho = elementoCard.querySelector('.opcao input:checked')?.value;
-    const tamanhoDisponivel = elementoCard.querySelector('.opcao input')?.value;
-   
-    // Verifica se o produto já está no carrinho
-   // Criamos uma chave única para o item (mesmo ID com tamanhos diferentes são itens separados)
-   // 2. Se não marcou tamanho, mas o tamanho disponível for "UNC", assume esse valor automaticamente
-    if (!tamanho && tamanhoDisponivel === 'UNC') {
-        tamanho = tamanhoDisponivel;
-    }
+function adicionarAoCarrinho(id, nome, preco, imagem) {
+    const itemExistente = carrinho.find(item => String(item.id) === String(id));
     
-
-    if (!tamanho) {
-         Swal.fire({
-            icon: 'warning',
-            title: 'Escolha as opções',
-            text: 'Selecione um tamanho antes de adicionar!',
-            confirmButtonColor: '#fb1601'
-        });
-        return tamanho=tamanhoDisponivel;
-    }
-    const itemChave = `${id}-${tamanho}`;
-    const itemExistente = carrinho.find(item => item.chave === itemChave);
-    
-    
-        if (itemExistente) {
+    if (itemExistente) {
         itemExistente.quantidade += 1;
     } else {
         const novoItem = {
             id: id,
-            chave: itemChave,
+            chave: String(id),
             nome: nome,
             preco: preco,
             imagem: imagem,
-            tamanho: tamanho,
             quantidade: 1
         };
         carrinho.push(novoItem);
@@ -272,7 +217,6 @@ function atualizarInterfaceCarrinho() {
         <img src="${item.imagem}" style="width: 50px; height: 50px; object-fit: cover; border-radius: 5px;">
         <div style="flex: 1;">
             <p style="font-size: 12px; font-weight: bold; margin: 0;">${item.nome}</p>
-            <p style="font-size: 11px; color: #666; margin: 2px 0;">Tam: ${item.tamanho}</p>
             <p style="font-size: 12px; margin: 0;">${item.quantidade}x R$ ${item.preco.toFixed(2)}</p>
         </div>
         <button onclick="removerDoCarrinho('${item.chave}')" style="background: none; border: none; color: #fb1601; cursor: pointer;">
@@ -314,23 +258,5 @@ function finalizarCarrinho() {
         return;
     }
 
-    const total = carrinho.reduce(
-        (soma, item) => soma + item.preco * item.quantidade,
-        0
-    );
-    const itens = carrinho.map(item => {
-        const subtotal = item.preco * item.quantidade;
-        return `${item.quantidade}x ${item.nome} - Tamanho: ${item.tamanho} - R$ ${subtotal.toFixed(2).replace('.', ',')}`;
-    }).join('\n');
-
-    const mensagem = [
-        'Olá! Gostaria de fazer este pedido:',
-        '',
-        itens,
-        '',
-        `Total: R$ ${total.toFixed(2).replace('.', ',')}`
-    ].join('\n');
-
-    const urlWhatsApp = `https://wa.me/5515997649896?text=${encodeURIComponent(mensagem)}`;
-    window.open(urlWhatsApp, '_blank');
+    window.location.href = 'pagamento.html';
 }

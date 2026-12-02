@@ -23,6 +23,7 @@ async function handleAddProduct() {
     const nome = document.querySelector('#nome-produto').value;
     const preco = document.querySelector('#preco-produto').value;
     const categoria = document.querySelector('#marca-produto').value;
+    const descricao = document.querySelector('#descricao-produto').value.trim();
     const fotoArquivo = document.getElementById('foto-produto').files[0];
   
 if (!nome || !preco || !categoria || !fotoArquivo) {
@@ -58,7 +59,13 @@ try {
         const { error: dbError } = await db
             .from('produtos')
             .insert([
-                { nome, categoria, preco: parseFloat(preco), imagem_url: fotoUrl }
+                {
+                    nome,
+                    categoria,
+                    preco: parseFloat(preco),
+                    imagem_url: fotoUrl,
+                    descricao
+                }
             ]);
 
         if (dbError) throw dbError;
@@ -107,7 +114,7 @@ async function renderizarOptionsProdutos() {
     // 1. Busca os produtos no Supabase
     const { data: produtos, error } = await db
         .from('produtos') 
-        .select('id, nome, preco, ativo, imagem_url');
+        .select('id, nome, preco, ativo, imagem_url, descricao');
 
     if (error) {
         console.error('Erro ao buscar produtos:', error.message);
@@ -148,6 +155,7 @@ async function renderizarOptionsProdutos() {
             // Armazena no dataset do option para resgatar os valores
             optionEditar.dataset.nome = produto.nome;
             optionEditar.dataset.imagem = produto.imagem_url || '';
+            optionEditar.dataset.descricao = produto.descricao || '';
             selectEditar.appendChild(optionEditar);
         }
     });
@@ -319,18 +327,123 @@ async function handleDeleteProduct() {
         });
     }
 }
+
+async function handleEditProduct() {
+    const select = document.getElementById('select-editar-produto');
+    const idProduto = select.value;
+    const nome = document.getElementById('edit-nome-produto').value.trim();
+    const descricao = document.getElementById('edit-descricao-produto').value.trim();
+    const fotoArquivo = document.getElementById('edit-foto-produto').files[0];
+
+    if (!idProduto) {
+        await Swal.fire({
+            icon: 'warning',
+            title: 'Atenção',
+            text: 'Selecione um produto para editar.'
+        });
+        return;
+    }
+
+    if (!nome) {
+        await Swal.fire({
+            icon: 'warning',
+            title: 'Atenção',
+            text: 'Informe o nome do produto.'
+        });
+        return;
+    }
+
+    let caminhoImagemEnviada;
+
+    try {
+        const dadosAtualizados = { nome, descricao };
+
+        if (fotoArquivo) {
+            const nomeArquivoSeguro = fotoArquivo.name
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[^a-zA-Z0-9._-]/g, '_');
+            const caminhoImagem = `${Date.now()}_${nomeArquivoSeguro}`;
+
+            const { error: uploadError } = await db.storage
+                .from('produtos-imagens')
+                .upload(caminhoImagem, fotoArquivo);
+
+            if (uploadError) throw uploadError;
+
+            caminhoImagemEnviada = caminhoImagem;
+            const { data: publicUrlData } = db.storage
+                .from('produtos-imagens')
+                .getPublicUrl(caminhoImagem);
+            dadosAtualizados.imagem_url = publicUrlData.publicUrl;
+        }
+
+        const { error: updateError } = await db
+            .from('produtos')
+            .update(dadosAtualizados)
+            .eq('id', idProduto);
+
+        if (updateError) throw updateError;
+    } catch (error) {
+        if (caminhoImagemEnviada) {
+            try {
+                const { error: cleanupError } = await db.storage
+                    .from('produtos-imagens')
+                    .remove([caminhoImagemEnviada]);
+
+                if (cleanupError) {
+                    console.error('Erro ao remover a nova imagem após falha:', cleanupError.message);
+                }
+            } catch (cleanupError) {
+                console.error('Erro ao remover a nova imagem após falha:', cleanupError.message);
+            }
+        }
+
+        console.error('Erro ao editar produto:', error.message);
+        await Swal.fire({
+            icon: 'error',
+            title: 'Erro',
+            text: error.message || 'Não foi possível salvar as alterações.'
+        });
+        return;
+    }
+
+    const valoresSelecionados = [
+        'select-preco-produto',
+        'select-estoque-produto',
+        'select-editar-produto'
+    ].map(id => document.getElementById(id).value);
+
+    await renderizarOptionsProdutos();
+    ['select-preco-produto', 'select-estoque-produto', 'select-editar-produto']
+        .forEach((id, index) => {
+            document.getElementById(id).value = valoresSelecionados[index];
+        });
+    carregarDadosEdicao(idProduto);
+
+    await Swal.fire({
+        icon: 'success',
+        title: 'Alterações salvas',
+        text: 'O produto foi atualizado com sucesso.',
+        timer: 1200,
+        showConfirmButton: false
+    });
+}
+
 // 2. Carrega a foto atual e o nome no formulário quando o usuário seleciona um produto
 function carregarDadosEdicao(idProduto) {
     const select = document.getElementById('select-editar-produto');
     const opcaoSelecionada = select.options[select.selectedIndex];
 
     const inputNome = document.getElementById('edit-nome-produto');
+    const inputDescricao = document.getElementById('edit-descricao-produto');
     const imgAtual = document.getElementById('preview-foto-atual');
     const imgNova = document.getElementById('preview-foto-nova');
     const inputFoto = document.getElementById('edit-foto-produto');
 
     if (!idProduto) {
         inputNome.value = '';
+        inputDescricao.value = '';
         imgAtual.src = '';
         imgAtual.style.display = 'none'; // Esconde o elemento se nada for selecionado
         imgNova.src = '';
@@ -341,6 +454,7 @@ function carregarDadosEdicao(idProduto) {
 
     // Pega as informações gravadas no dataset do option selecionado
     inputNome.value = opcaoSelecionada.dataset.nome || '';
+    inputDescricao.value = opcaoSelecionada.dataset.descricao || '';
     
     const urlFotoBanco = opcaoSelecionada.dataset.imagem;
     if (urlFotoBanco) {
